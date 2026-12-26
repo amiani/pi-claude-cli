@@ -92,4 +92,4 @@ node scripts/scenarios.ts --keep warm-turn    # one scenario; keeps its trace fi
 
 ## Installing a change
 
-pi installs this package from git (`git:github.com/gwynnnplaine/pi-claude-cli` in `home/dot_pi/agent/modify_settings.json` of the dotfiles repo). A change is live only after it is pushed and pi has updated the package. To exercise the working tree, use `pi -ne -e <repo>` as `scripts/e2e-stub.sh` does.
+pi loads this package from the local checkout (its path is in `packages` in `~/.pi/agent/settings.json`), so a change on the checked-out branch is live in the next pi session, before it is pushed. Work in a separate git worktree. To exercise that tree, use `pi -ne -e <repo>` as `scripts/e2e-stub.sh` does.

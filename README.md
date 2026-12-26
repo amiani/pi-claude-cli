@@ -14,13 +14,13 @@ flowchart LR
     provider -- "text, thinking, tool calls" --> pi
 ```
 
-A continuation of Dillon Mulroy's `dmmulroy/pi-claude-cli`, which is no longer public. His was a fork of [`agustinsacco/pi-claude-cli`](https://github.com/agustinsacco/pi-claude-cli), rewritten on Effect 4 with one execution path. It borrows ideas from pi's own [`pi-claude-code`](https://github.com/earendil-works/pi-claude-code).
+A fork of [`gwynnnplaine/pi-claude-cli`](https://github.com/gwynnnplaine/pi-claude-cli), a continuation of Dillon Mulroy's `dmmulroy/pi-claude-cli`, which is no longer public. His was a fork of [`agustinsacco/pi-claude-cli`](https://github.com/agustinsacco/pi-claude-cli), rewritten on Effect 4 with one execution path. It borrows ideas from pi's own [`pi-claude-code`](https://github.com/earendil-works/pi-claude-code).
 
 ## Quick start
 
 ```bash
 claude auth login                                  # Claude Code 2.1.265 or newer
-pi install git:github.com/gwynnnplaine/pi-claude-cli
+pi install git:github.com/amiani/pi-claude-cli
 ```
 
 Then run `/model` in pi and pick a model under `pi-claude-cli`.
