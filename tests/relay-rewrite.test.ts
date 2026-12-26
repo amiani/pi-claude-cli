@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
-import { canonicalSessionContext, injectSystemMessages } from "../src/relay-rewrite";
+import {
+  canonicalEffort,
+  canonicalSessionContext,
+  injectSystemMessages,
+} from "../src/relay-rewrite";
 
 // The shapes Claude Code 2.1.299 sends, with the reminders' text shortened.
 const ENV = "<system-reminder>\n# Environment\n…\n</system-reminder>";
@@ -346,6 +350,79 @@ describe("canonicalSessionContext, system-message layout", () => {
         { role: "assistant", content: [text("hi")] },
       ]).outcome,
     ).toBe("unchanged");
+  });
+});
+
+describe("canonicalEffort", () => {
+  type Level = "low" | "medium" | "high";
+  const user = (value: string) => ({ role: "user", content: [text(value)] });
+  const reply = { role: "assistant", content: [text("a")] };
+  const marker = (effort: Level) => ({ role: "system", content: [], output_config: { effort } });
+  const environment = { role: "system", content: "# Environment" };
+  const imported = (effort: Level, ...rest: unknown[]) =>
+    JSON.stringify({
+      output_config: { effort },
+      messages: [user("one"), { ...environment, output_config: { effort } }, ...rest],
+    });
+  const parse = (result: { body: string }) => JSON.parse(result.body);
+
+  it("gives a fork at another level its parent's prefix", () => {
+    const parent = parse(canonicalEffort(imported("low", reply, user("two")), ["low"]));
+    const fork = parse(canonicalEffort(imported("high", reply, user("fork")), ["low"]));
+    expect(parent.messages).toEqual([user("one"), environment, marker("low"), reply, user("two")]);
+    expect(fork.messages.slice(0, 4)).toEqual(parent.messages.slice(0, 4));
+    expect(fork.messages.slice(4)).toEqual([user("fork"), marker("high")]);
+    expect(fork.output_config).toEqual(parent.output_config);
+  });
+
+  it("sends the same from a warm process that changed level as from an import", () => {
+    const warm = JSON.stringify({
+      output_config: { effort: "low" },
+      messages: [
+        user("one"),
+        { ...environment, output_config: { effort: "high" } },
+        reply,
+        user("two"),
+        marker("low"),
+        reply,
+        user("three"),
+      ],
+    });
+    const fresh = imported("low", reply, user("two"), reply, user("three"));
+    const levels: Level[] = ["high", "low"];
+    expect(canonicalEffort(warm, levels).body).toBe(canonicalEffort(fresh, levels).body);
+  });
+
+  it("keeps the level across a reply whose level is not known", () => {
+    const { messages } = parse(
+      canonicalEffort(imported("low", reply, user("two"), reply, user("three")), [
+        "low",
+        undefined,
+      ]),
+    );
+    expect(messages.filter((m: { output_config?: unknown }) => m.output_config)).toEqual([
+      marker("low"),
+    ]);
+  });
+
+  it("leaves alone a request whose messages carry no effort, or that it cannot read", () => {
+    for (const body of [
+      JSON.stringify({ output_config: { effort: "low" }, messages: [user("one")] }),
+      JSON.stringify({ messages: [marker("low")] }),
+      JSON.stringify({
+        thinking: { type: "disabled" },
+        output_config: { effort: "high" },
+        messages: [marker("high")],
+      }),
+      JSON.stringify({
+        output_config: { effort: "low" },
+        messages: [{ ...environment, output_config: { effort: "low", other: 1 } }],
+      }),
+      JSON.stringify({ output_config: { effort: "low" }, messages: ["odd"] }),
+      "{}",
+      "not json",
+    ])
+      expect(canonicalEffort(body, [])).toEqual({ body, rewritten: false });
   });
 });
 

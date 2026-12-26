@@ -166,6 +166,8 @@ on(request)
     (none followed yet, or a flat import: at the end)
 ```
 
+**Thinking levels.** Claude Code writes the level its process started at near the start of the request, so a fork or a restarted session at another level would miss the cache from there on. With `rewrite`, the relay keeps the top-level effort fixed and marks each level change where it happened, from the level pi recorded on each reply, as pi's own Anthropic provider does. Only for models that take an effort mid-conversation, and not with thinking off.
+
 | Measured on 2.1.299      | Cache read on steady requests             |
 | ------------------------ | ----------------------------------------- |
 | warm process             | ~97%                                      |

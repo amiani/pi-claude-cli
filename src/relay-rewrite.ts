@@ -1,7 +1,8 @@
 /**
  * The turn relay's request rewrites (`PI_CLAUDE_CLI_RELAY=rewrite`).
  *
- * One rewrite so far: the CLI's session context. Claude Code attaches two
+ * `canonicalEffort` and `injectSystemMessages` are described where they are
+ * defined. The first rewrite is the CLI's session context. Claude Code attaches two
  * reminders, the session context ("As you answer the user's questions…",
  * with the account's email) and the date, to the first user message it
  * sends the model. In a process whose first turn is pi's first message that
@@ -392,6 +393,83 @@ const stringSessionContext = (
     { type: "text", text: `${found.date}\n` },
   );
   return { body: JSON.stringify(request), outcome: "moved" };
+};
+
+export type EffortLevel = "low" | "medium" | "high" | "xhigh" | "max";
+
+const EFFORT_LEVELS: ReadonlySet<unknown> = new Set<EffortLevel>([
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+]);
+
+export const isEffortLevel = (value: unknown): value is EffortLevel => EFFORT_LEVELS.has(value);
+
+/** Low because an organization can cap effort, and a level above the cap is rejected. */
+const FIXED_EFFORT: EffortLevel = "low";
+
+/**
+ * The CLI writes the level its process started at on the request and on the
+ * environment message near its start, so a fresh process at another level (a
+ * fork, a session resumed after a level change) shares nothing past the
+ * system prompt with what is cached. As pi's own Anthropic provider does,
+ * the top-level effort is fixed and the level is set by an empty system
+ * message, here before each reply whose level differs from the one before.
+ *
+ * Only a request whose messages already carry an effort is rewritten: the
+ * CLI does that for the models that take one there.
+ *
+ * @param replyLevels - The level each assistant message ran at, in order;
+ *   undefined where it is not known, which leaves the level as it was.
+ */
+export const canonicalEffort = (
+  body: string,
+  replyLevels: ReadonlyArray<EffortLevel | undefined>,
+): { readonly body: string; readonly rewritten: boolean } => {
+  const unchanged = { body, rewritten: false };
+  let request: Json;
+  try {
+    request = JSON.parse(body) as Json;
+  } catch {
+    return unchanged;
+  }
+  if (!isObject(request) || !Array.isArray(request["messages"])) return unchanged;
+  const config = request["output_config"];
+  const current = isObject(config) ? config["effort"] : undefined;
+  if (!isObject(config) || !isEffortLevel(current)) return unchanged;
+  // With thinking off the API rejects a message at another effort.
+  const thinking = request["thinking"];
+  if (isObject(thinking) && thinking["type"] === "disabled") return unchanged;
+
+  const messages: Json[] = [];
+  let carried = false;
+  let level: EffortLevel | undefined;
+  let replies = 0;
+  const setLevel = (next: EffortLevel | undefined) => {
+    if (next === undefined || next === level) return;
+    messages.push({ role: "system", content: [], output_config: { effort: next } });
+    level = next;
+  };
+  for (const message of request["messages"]) {
+    if (!isObject(message)) return unchanged;
+    if (message["role"] === "assistant") setLevel(replyLevels[replies++]);
+    const own = message["output_config"];
+    if (own === undefined) {
+      messages.push(message);
+      continue;
+    }
+    if (!isObject(own) || Object.keys(own).some((key) => key !== "effort")) return unchanged;
+    carried = true;
+    const { output_config: _effort, ...rest } = message;
+    if (!Array.isArray(rest["content"]) || rest["content"].length > 0) messages.push(rest);
+  }
+  if (!carried) return unchanged;
+  setLevel(current);
+  request["messages"] = messages;
+  request["output_config"] = { ...config, effort: FIXED_EFFORT };
+  return { body: JSON.stringify(request), rewritten: true };
 };
 
 /** A system message to add to the request; see `SystemUpdate` in `pi-context`. */

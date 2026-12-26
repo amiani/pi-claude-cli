@@ -12,6 +12,7 @@ import {
 } from "@earendil-works/pi-ai";
 import type { CliAssistantContentBlock, CliUserContentBlock } from "./cli-protocol.ts";
 import { cliToolResult, textAndImageBlocks } from "./cli-tool-result.ts";
+import { type EffortLevel, isEffortLevel } from "./relay-rewrite.ts";
 import { replayableSignedThinking } from "./signed-thinking.ts";
 import { claudeToolName } from "./tool-mapping.ts";
 import { createToolCallIdMap, toolCallIdsOf } from "./tool-call-id.ts";
@@ -49,6 +50,16 @@ const isSentAssistant = (message: { readonly role: string }): boolean =>
   message.role === "assistant" &&
   (message as Message & { role: "assistant" }).stopReason !== "error" &&
   (message as Message & { role: "assistant" }).stopReason !== "aborted";
+
+export const replyEffortLevels = (
+  messages: ReadonlyArray<Message>,
+  provider: string,
+): ReadonlyArray<EffortLevel | undefined> =>
+  messages.filter(isSentAssistant).map((message) => {
+    if (message.role !== "assistant" || message.provider !== provider) return undefined;
+    const level = message.providerThinkingLevel;
+    return isEffortLevel(level) ? level : undefined;
+  });
 
 /**
  * Accept both pi's legacy Context and its system-message TranscriptContext.

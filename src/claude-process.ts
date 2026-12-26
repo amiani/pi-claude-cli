@@ -66,7 +66,7 @@ import { isHandoffClaudeTool, mcpToolNameOfClaudeTool } from "./tool-mapping.ts"
 import type { CliReplayFrame } from "./pi-context.ts";
 import type { RelayMode } from "./provider-config.ts";
 import { recordSpanEvent } from "./tracing.ts";
-import type { SystemInjection } from "./relay-rewrite.ts";
+import type { EffortLevel, SystemInjection } from "./relay-rewrite.ts";
 import { type RelayRequestRecord, startTurnRelay, type TurnRelay } from "./turn-relay.ts";
 import { type TokenUsage, ZERO_TOKEN_USAGE } from "./usage.ts";
 
@@ -214,6 +214,7 @@ export interface IClaudeProcess {
    * on. Without a rewriting relay there is nowhere to put them: false.
    */
   readonly setSystemMessages: (updates: ReadonlyArray<SystemInjection>) => Effect.Effect<boolean>;
+  readonly setReplyLevels: (levels: ReadonlyArray<EffortLevel | undefined>) => Effect.Effect<void>;
   /** True when pi's results for exactly these tool calls can continue the turn. */
   readonly awaitsToolCalls: (toolUseIds: ReadonlyArray<string>) => Effect.Effect<boolean>;
   /** Deliver pi's result; answers the CLI now or when its `tools/call` arrives. */
@@ -830,6 +831,10 @@ const startClaudeProcess = Effect.fnUntraced(function* (
         if (Option.isNone(relay) || launch.relay !== "rewrite") return updates.length === 0;
         relay.value.setSystemMessages(updates);
         return true;
+      }),
+    setReplyLevels: (levels) =>
+      Effect.sync(() => {
+        if (Option.isSome(relay)) relay.value.setReplyLevels(levels);
       }),
     awaitsToolCalls: (toolUseIds) =>
       Effect.gen(function* () {

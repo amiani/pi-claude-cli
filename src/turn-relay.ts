@@ -25,6 +25,8 @@ import { join } from "node:path";
 import { Effect, Queue, Schema, type Scope } from "effect";
 import {
   canonicalSessionContext,
+  canonicalEffort,
+  type EffortLevel,
   injectSystemMessages,
   type RewriteOutcome,
   type SystemInjection,
@@ -120,6 +122,7 @@ export interface TurnRelay {
   readonly records: Queue.Dequeue<RelayRequestRecord>;
   /** pi's later system messages, added to every request from now on (rewrite only). */
   readonly setSystemMessages: (injections: ReadonlyArray<SystemInjection>) => void;
+  readonly setReplyLevels: (levels: ReadonlyArray<EffortLevel | undefined>) => void;
 }
 
 // ---- request layout ----------------------------------------------------------
@@ -136,6 +139,7 @@ const MessagesRequest = Schema.Struct({
       Schema.Struct({
         role: Schema.String,
         content: Schema.Union([Schema.String, Schema.Array(UnknownRecord)]),
+        output_config: Schema.optional(UnknownRecord),
       }),
     ),
   ),
@@ -194,7 +198,12 @@ export const requestLayout = (body: string, betas: string): RequestLayout | unde
     tools: shortHash(tools),
     toolCount: tools.length,
     messages: messages.map(
-      (message) => `${message.role.slice(0, 1)}:${shortHash(message.content)}`,
+      (message) =>
+        `${message.role.slice(0, 1)}:${shortHash(
+          message.output_config === undefined
+            ? message.content
+            : [message.content, message.output_config],
+        )}`,
     ),
     cacheMarkers: markers,
   };
@@ -354,6 +363,7 @@ export const startTurnRelay = ({
     const dump = dumpDirectory(dumpRoot, label);
     let sequence = 0;
     let systemMessages: ReadonlyArray<SystemInjection> = [];
+    let replyLevels: ReadonlyArray<EffortLevel | undefined> = [];
 
     const handle = async (request: http.IncomingMessage, response: http.ServerResponse) => {
       const startedAt = Date.now();
@@ -382,8 +392,10 @@ export const startTurnRelay = ({
           let text = rewritten.body;
           const withSystem = injectSystemMessages(text, systemMessages);
           injected = withSystem.injected;
-          text = withSystem.body;
-          if (rewritten.outcome === "moved" || injected > 0) body = Buffer.from(text, "utf8");
+          const withEffort = canonicalEffort(withSystem.body, replyLevels);
+          text = withEffort.body;
+          if (rewritten.outcome === "moved" || injected > 0 || withEffort.rewritten)
+            body = Buffer.from(text, "utf8");
         }
         requestBytes = body.length;
         if (path === "/v1/messages")
@@ -518,6 +530,9 @@ export const startTurnRelay = ({
       records,
       setSystemMessages: (injections) => {
         systemMessages = injections;
+      },
+      setReplyLevels: (levels) => {
+        replyLevels = levels;
       },
     };
   });

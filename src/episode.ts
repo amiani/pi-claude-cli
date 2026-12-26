@@ -54,6 +54,7 @@ import {
   piContext,
   piSystemPrompt,
   replayPiMessages,
+  replyEffortLevels,
   structuredReplay,
 } from "./pi-context.ts";
 import { ProviderConfig } from "./provider-config.ts";
@@ -171,6 +172,7 @@ export const runEpisode = Effect.fn("episode", { root: true })(function* (input:
     config.relay === "rewrite" && takesMidConversationSystemMessages(model);
   const request = piContext(input.context, { nativeSystemMessages });
   const messages = request.messages;
+  const replyLevels = replyEffortLevels(messages, model.provider);
   const piSessionId = Option.filter(
     Option.fromUndefinedOr(options.sessionId),
     (id) => id.length > 0,
@@ -257,6 +259,7 @@ export const runEpisode = Effect.fn("episode", { root: true })(function* (input:
       .pipe(
         Effect.tap((launched) => Ref.set(borrowed, Option.some(launched))),
         Effect.tap((launched) => launched.setSystemMessages(request.systemUpdates)),
+        Effect.tap((launched) => launched.setReplyLevels(replyLevels)),
         Effect.uninterruptible,
       );
   });
@@ -302,7 +305,10 @@ export const runEpisode = Effect.fn("episode", { root: true })(function* (input:
         historyHashOfPrefix: (length) => historyHash(messages.slice(0, length)),
       });
     }
-    if (Option.isSome(parked)) yield* parked.value.setSystemMessages(request.systemUpdates);
+    if (Option.isSome(parked)) {
+      yield* parked.value.setSystemMessages(request.systemUpdates);
+      yield* parked.value.setReplyLevels(replyLevels);
+    }
     // pi owns the active tools: the process offers the model this call's
     // tools from its next request on, which on a handoff is the one that
     // follows the tool results.
